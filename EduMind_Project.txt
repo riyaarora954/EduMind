@@ -1,0 +1,732 @@
+================================================================
+        EDUMIND – AI-POWERED PERSONALIZED LEARNING PLATFORM
+              Final Year Project – Complete Documentation
+================================================================
+
+----------------------------------------------------------------
+1. PROJECT OVERVIEW
+----------------------------------------------------------------
+EduMind is a full-stack AI-powered education platform built with
+Next.js and LangGraph.js. It uses multiple AI agents that
+collaborate to deliver a personalized learning experience to
+every student. The platform is 100% free to build and deploy.
+
+----------------------------------------------------------------
+2. FINAL TECH STACK
+----------------------------------------------------------------
+
+Layer               Technology
+-----------         -------------------------------------------
+Frontend            Next.js 14 (App Router) + TailwindCSS + ShadCN UI
+Backend             Next.js API Routes (no separate server)
+Agent Framework     LangChain.js + LangGraph.js
+LLM                 Groq API – Llama 3.3 70B (FREE)
+Web Search Tool     Tavily API (FREE – 1000 searches/month)
+Vector Store        ChromaDB (local, FREE)
+Database            MongoDB Atlas (FREE – 512MB M0 cluster)
+Auth                NextAuth.js (FREE)
+Deployment          Vercel (FREE tier)
+Language            TypeScript (end-to-end)
+
+----------------------------------------------------------------
+3. FREE API KEYS REQUIRED
+----------------------------------------------------------------
+
+Service         URL                     Notes
+-----------     -------------------     -----------------------
+Groq            groq.com                No credit card needed
+Tavily          tavily.com              Free tier available
+MongoDB Atlas   mongodb.com             Free M0 cluster
+Vercel          vercel.com              Free hobby plan
+
+----------------------------------------------------------------
+4. AI AGENTS & THEIR ROLES
+----------------------------------------------------------------
+
+Agent               Role
+-----------         -------------------------------------------
+Planner Agent       Reads uploaded syllabus/topic, generates a
+                    week-by-week personalized study roadmap.
+
+Content Agent       Searches the web (via Tavily) and fetches
+                    relevant articles, videos, and resources.
+                    Summarizes them and stores in ChromaDB.
+
+Quiz Agent          Auto-generates MCQs and short-answer
+                    questions based on completed topics.
+
+Evaluator Agent     Grades student answers, identifies weak
+                    areas, and provides detailed feedback.
+
+Mentor Agent        Orchestrates all agents, acts as an AI
+                    tutor that answers follow-up questions
+                    using RAG memory from ChromaDB.
+
+LangGraph Pipeline  Manages stateful flow between all agents.
+                    Tracks what each agent has done and passes
+                    context to the next.
+
+----------------------------------------------------------------
+5. LANGGRAPH AGENT FLOW
+----------------------------------------------------------------
+
+  [Student Input / Syllabus Upload]
+            |
+            v
+     [Planner Agent]
+      Creates study roadmap
+            |
+            v
+     [Content Agent]
+      Fetches & summarizes resources → stores in ChromaDB
+            |
+            v
+      [Quiz Agent]
+       Generates quiz for the topic
+            |
+            v
+    [Evaluator Agent]
+     Grades answers, finds weak areas
+            |
+            v
+     [Mentor Agent]  ← Always available for Q&A
+      Uses RAG (ChromaDB) to answer with context
+
+----------------------------------------------------------------
+6. FOLDER STRUCTURE
+----------------------------------------------------------------
+
+edumind/
+├── app/
+│   ├── (auth)/
+│   │   ├── login/page.tsx
+│   │   └── register/page.tsx
+│   ├── dashboard/page.tsx
+│   ├── study/page.tsx
+│   ├── quiz/page.tsx
+│   ├── mentor/page.tsx
+│   └── api/
+│       ├── auth/[...nextauth]/route.ts
+│       ├── agents/
+│       │   ├── planner/route.ts
+│       │   ├── content/route.ts
+│       │   ├── quiz/route.ts
+│       │   ├── evaluator/route.ts
+│       │   └── mentor/route.ts
+│       └── progress/route.ts
+├── lib/
+│   ├── agents/
+│   │   ├── planner.ts
+│   │   ├── content.ts
+│   │   ├── quiz.ts
+│   │   ├── evaluator.ts
+│   │   └── mentor.ts
+│   ├── graph/
+│   │   └── pipeline.ts        ← LangGraph orchestration
+│   ├── db/
+│   │   └── mongoose.ts
+│   └── models/
+│       ├── User.ts
+│       ├── StudyPlan.ts
+│       ├── Quiz.ts
+│       └── Progress.ts
+├── components/
+│   ├── ui/                    ← ShadCN components
+│   ├── ChatWindow.tsx
+│   ├── QuizCard.tsx
+│   ├── ProgressChart.tsx
+│   └── StudyRoadmap.tsx
+├── middleware.ts               ← Auth route protection
+├── .env.local
+└── README.md
+
+----------------------------------------------------------------
+7. MONGODB SCHEMAS
+----------------------------------------------------------------
+
+--- User ---
+{
+  _id: ObjectId,
+  name: String,
+  email: String (unique),
+  password: String (hashed),
+  role: "student" | "teacher",
+  createdAt: Date
+}
+
+--- StudyPlan ---
+{
+  _id: ObjectId,
+  userId: ObjectId (ref: User),
+  topic: String,
+  syllabus: String,
+  roadmap: [
+    {
+      week: Number,
+      title: String,
+      subtopics: [String],
+      resources: [String],
+      completed: Boolean
+    }
+  ],
+  createdAt: Date
+}
+
+--- Quiz ---
+{
+  _id: ObjectId,
+  userId: ObjectId (ref: User),
+  topic: String,
+  questions: [
+    {
+      question: String,
+      options: [String],
+      correctAnswer: String,
+      type: "mcq" | "short"
+    }
+  ],
+  score: Number,
+  submittedAt: Date
+}
+
+--- Progress ---
+{
+  _id: ObjectId,
+  userId: ObjectId (ref: User),
+  topicsCompleted: [String],
+  weakAreas: [String],
+  quizScores: [{ topic: String, score: Number, date: Date }],
+  totalStudyHours: Number,
+  lastActive: Date
+}
+
+--- ChatHistory ---
+{
+  _id: ObjectId,
+  userId: ObjectId (ref: User),
+  sessionId: String,
+  messages: [
+    {
+      role: "user" | "assistant",
+      content: String,
+      timestamp: Date
+    }
+  ]
+}
+
+----------------------------------------------------------------
+8. EDGE CASES & HOW TO HANDLE THEM
+----------------------------------------------------------------
+
+EDGE CASE 1: Groq API Rate Limit Hit
+- Problem: Groq free tier has rate limits (30 req/min)
+- Solution: Implement exponential backoff + retry logic
+- Add a queue system using a simple array in API route
+- Show "AI is thinking..." loading state on frontend
+- Fallback: Cache last response in MongoDB
+
+EDGE CASE 2: Tavily Search Returns No Results
+- Problem: Obscure topic has no search results
+- Solution: Fall back to LLM's own knowledge
+- Add a flag: if (results.length === 0) useInternalKnowledge()
+- Inform user: "Using AI knowledge base instead of web"
+
+EDGE CASE 3: ChromaDB Vector Store Empty
+- Problem: RAG has no context on first query
+- Solution: Seed ChromaDB with topic data after Content Agent runs
+- Always check if collection exists before querying
+- Graceful fallback to direct LLM response
+
+EDGE CASE 4: User Uploads Invalid Syllabus
+- Problem: User uploads non-text file or garbage content
+- Solution: Validate file type (PDF/TXT/DOCX only)
+- Use pdf-parse or mammoth.js to extract text
+- If extraction fails, show clear error message
+- Set max file size limit: 5MB
+
+EDGE CASE 5: LangGraph Agent Gets Stuck in Loop
+- Problem: Agents keep calling each other indefinitely
+- Solution: Set max_iterations limit in LangGraph config
+- Add timeout: 30 seconds per agent call
+- If timeout hit, return partial result with warning
+
+EDGE CASE 6: MongoDB Connection Drops
+- Problem: Atlas free tier sometimes has cold starts
+- Solution: Use mongoose connection caching pattern
+- Reuse existing connection across API routes in Next.js
+- Add connection retry logic with 3 attempts
+
+EDGE CASE 7: NextAuth Session Expires Mid-Quiz
+- Problem: User is doing quiz and session expires
+- Solution: Save quiz state to MongoDB every 30 seconds
+- On session expiry, redirect to login but preserve quiz state
+- Restore quiz state after re-login using sessionId
+
+EDGE CASE 8: Concurrent Agent Requests from Same User
+- Problem: User clicks multiple times triggering duplicate agent runs
+- Solution: Disable submit button after first click
+- Add user-level lock in MongoDB: isProcessing: Boolean
+- Clear lock after agent pipeline completes or errors out
+
+EDGE CASE 9: Quiz Generation Produces Duplicate Questions
+- Problem: AI generates same questions multiple times
+- Solution: Store all generated questions in MongoDB per topic
+- Before saving new quiz, deduplicate against past questions
+- Use semantic similarity check via ChromaDB embeddings
+
+EDGE CASE 10: Vercel Serverless Function Timeout
+- Problem: Vercel free tier has 10s timeout for API routes
+- LangGraph pipeline may take longer
+- Solution: Use Vercel Edge Functions for streaming responses
+- Stream agent output token by token to frontend
+- Use ReadableStream API in Next.js route handlers
+
+EDGE CASE 11: Student Has No Study History (Cold Start)
+- Problem: New user has no data, Mentor Agent has no context
+- Solution: Onboarding flow asking about subject, level, goals
+- Pre-populate ChromaDB with general topic knowledge
+- Show beginner-friendly content until 3+ sessions completed
+
+EDGE CASE 12: LLM Hallucination in Quiz Answers
+- Problem: AI generates wrong correct answers
+- Solution: After quiz generation, run a verification prompt
+- Ask LLM: "Is this answer definitely correct? Verify."
+- Cross-check factual answers against Tavily search results
+
+EDGE CASE 13: User Loses Internet Mid-Session
+- Problem: Agent call fails due to network drop
+- Solution: Implement retry with cached last state
+- Show offline indicator on frontend
+- Queue failed requests and retry on reconnect
+
+EDGE CASE 14: Large Syllabus Exceeds LLM Context Window
+- Problem: Llama 3.3 70B has ~8k token limit on Groq free
+- Solution: Chunk syllabus into smaller sections
+- Process each chunk separately and merge roadmaps
+- Use LangChain's RecursiveCharacterTextSplitter
+
+EDGE CASE 15: ChromaDB Data Persists Between Dev Runs
+- Problem: Old/stale vectors from development pollute results
+- Solution: Add a /api/admin/reset-vectors route (dev only)
+- Namespace collections per userId to avoid data mixing
+- Clear ChromaDB collection on new study plan creation
+
+----------------------------------------------------------------
+9. TEACHER DASHBOARD FEATURE
+----------------------------------------------------------------
+
+OVERVIEW:
+Teachers get a separate role-based dashboard where they can
+upload course material, monitor every student's progress in
+real time, and receive AI-generated insights about overall
+class performance — all powered by a dedicated AI agent.
+
+--- NEW AGENT: Class Insights Agent ---
+Role: Analyzes aggregated student data across the entire class,
+      identifies patterns, generates weekly performance reports,
+      and suggests teaching adjustments for the teacher.
+
+Input:  All students' Progress documents from MongoDB
+Output: Class-wide insights, at-risk student alerts,
+        topic difficulty heatmap, suggested interventions
+
+--- TEACHER FEATURES ---
+
+1. Course Material Upload
+   - Teacher uploads PDFs, DOCX, slides per subject/topic
+   - Files are parsed and chunked using LangChain's
+     RecursiveCharacterTextSplitter
+   - Chunks stored in ChromaDB under teacher's namespace
+   - All students in the class automatically get access
+     to this material via the Content Agent's RAG pipeline
+   - Supported formats: PDF, DOCX, TXT, PPTX
+
+2. Student Progress Monitoring
+   - Real-time table of all enrolled students
+   - Per-student view: topics completed, quiz scores,
+     weak areas, last active date, study streak
+   - Filter/sort by: score, activity, weak areas
+   - Click any student → detailed individual progress page
+   - Export progress report as CSV
+
+3. AI Class Insights (Class Insights Agent)
+   - Weekly auto-generated report covering:
+     → Average class score per topic
+     → Topics most students are struggling with
+     → Students at risk (low scores + low activity)
+     → Recommended topics to revisit in class
+     → Comparison: this week vs last week
+   - Insights delivered as a readable summary card
+     on the teacher dashboard
+   - At-risk student alerts with one-click notification
+
+4. Quiz Management
+   - Teacher can create custom quizzes manually OR
+     let the Quiz Agent auto-generate from uploaded material
+   - Assign quizzes to the whole class or specific students
+   - Set due dates and time limits
+   - View class-wide quiz results with score distribution chart
+
+5. Announcement Board
+   - Teacher posts announcements visible to all students
+   - Announcements appear on student dashboard as notifications
+   - Stored in MongoDB with read receipts per student
+
+--- NEW MONGODB SCHEMAS (Teacher Dashboard) ---
+
+--- Course ---
+{
+  _id: ObjectId,
+  teacherId: ObjectId (ref: User),
+  title: String,
+  subject: String,
+  description: String,
+  enrolledStudents: [ObjectId] (ref: User),
+  materials: [
+    {
+      fileName: String,
+      fileType: String,
+      uploadedAt: Date,
+      chromaNamespace: String
+    }
+  ],
+  createdAt: Date
+}
+
+--- ClassInsight ---
+{
+  _id: ObjectId,
+  courseId: ObjectId (ref: Course),
+  teacherId: ObjectId (ref: User),
+  weekOf: Date,
+  avgClassScore: Number,
+  topicsStruggled: [String],
+  atRiskStudents: [ObjectId] (ref: User),
+  recommendations: [String],
+  generatedAt: Date
+}
+
+--- Assignment ---
+{
+  _id: ObjectId,
+  courseId: ObjectId (ref: Course),
+  teacherId: ObjectId (ref: User),
+  title: String,
+  quizId: ObjectId (ref: Quiz),
+  assignedTo: [ObjectId] (ref: User),
+  dueDate: Date,
+  submissions: [
+    {
+      studentId: ObjectId,
+      score: Number,
+      submittedAt: Date
+    }
+  ],
+  createdAt: Date
+}
+
+--- Announcement ---
+{
+  _id: ObjectId,
+  courseId: ObjectId (ref: Course),
+  teacherId: ObjectId (ref: User),
+  title: String,
+  body: String,
+  readBy: [ObjectId] (ref: User),
+  createdAt: Date
+}
+
+--- UPDATED FOLDER STRUCTURE (Teacher additions) ---
+
+app/
+├── teacher/
+│   ├── dashboard/page.tsx         ← Teacher home
+│   ├── students/page.tsx          ← All students table
+│   ├── students/[id]/page.tsx     ← Individual student view
+│   ├── courses/page.tsx           ← Course management
+│   ├── courses/[id]/page.tsx      ← Single course detail
+│   ├── quizzes/page.tsx           ← Quiz management
+│   ├── insights/page.tsx          ← AI class insights
+│   └── announcements/page.tsx     ← Post announcements
+└── api/
+    └── teacher/
+        ├── upload-material/route.ts     ← File upload + ChromaDB
+        ├── students/route.ts            ← Fetch enrolled students
+        ├── insights/route.ts            ← Class Insights Agent
+        ├── assignments/route.ts         ← Assign quizzes
+        └── announcements/route.ts       ← CRUD announcements
+
+lib/
+└── agents/
+    └── classInsights.ts           ← New Class Insights Agent
+
+--- TEACHER DASHBOARD EDGE CASES ---
+
+EDGE CASE T1: Large File Upload (PDF > 5MB)
+- Problem: Big textbook PDFs are slow to process
+- Solution: Process file in background after upload
+- Show "Processing..." status in UI, update to "Ready" when done
+- Use MongoDB to track processing status per file
+
+EDGE CASE T2: Class Insights Agent Has No Student Data
+- Problem: Course just created, no student activity yet
+- Solution: Show empty state with "Insights available after
+  students complete at least 1 quiz"
+- Disable insights generation if < 3 students have activity
+
+EDGE CASE T3: Teacher Uploads Duplicate Material
+- Problem: Same PDF uploaded twice bloats ChromaDB
+- Solution: Hash file content (MD5) on upload
+- Check hash against existing materials in MongoDB
+- If duplicate found, show warning and skip re-processing
+
+EDGE CASE T4: Student Enrolled in Multiple Courses
+- Problem: Student sees mixed content from different teachers
+- Solution: Namespace ChromaDB collections per courseId
+- Content Agent only queries the active course's namespace
+- Student selects active course from dropdown before studying
+
+EDGE CASE T5: At-Risk Alert Sends Too Many Notifications
+- Problem: Teacher gets spammed with alerts every day
+- Solution: Send at-risk alerts maximum once per week per student
+- Track lastAlertSent in ClassInsight document
+- Batch alerts into a single weekly digest email/notification
+
+--- TEACHER UI PAGES ---
+
+TEACHER DASHBOARD (/teacher/dashboard)
+- Welcome card with course overview stats
+- Cards: Total Students, Avg Class Score, At-Risk Count,
+  Quizzes Assigned This Week
+- Recent activity feed (who did what, when)
+- Quick Actions: Upload Material, Create Quiz, Post Announcement
+- Mini insights preview with "View Full Report" button
+
+STUDENTS PAGE (/teacher/students)
+- Searchable, sortable table of all enrolled students
+- Columns: Name, Topics Done, Avg Score, Last Active,
+  Status (On Track / At Risk / Inactive)
+- Click row → individual student detail page
+- Bulk actions: Assign quiz, Send reminder
+
+INSIGHTS PAGE (/teacher/insights)
+- "Generate Weekly Report" button → triggers Class Insights Agent
+- Report card: narrative summary written by AI
+- Bar chart: avg score per topic
+- Heatmap: which topics have most weak students
+- At-risk student list with recommended actions
+- Download report as PDF button
+
+----------------------------------------------------------------
+10. ENVIRONMENT VARIABLES (.env.local)
+----------------------------------------------------------------
+
+GROQ_API_KEY=your_groq_api_key
+TAVILY_API_KEY=your_tavily_api_key
+MONGODB_URI=your_mongodb_atlas_uri
+NEXTAUTH_SECRET=your_random_secret_string
+NEXTAUTH_URL=http://localhost:3000
+
+----------------------------------------------------------------
+11. SUGGESTED TIMELINE (WITH TEACHER DASHBOARD)
+----------------------------------------------------------------
+
+Week 1-2    Project setup, auth (NextAuth), MongoDB connection,
+            basic UI layout, ShadCN component setup, role-based
+            routing (student vs teacher middleware)
+
+Week 3-4    Planner Agent + LangGraph pipeline base,
+            syllabus upload + study roadmap UI (student)
+
+Week 5-6    Content Agent + Tavily integration,
+            ChromaDB setup + RAG pipeline
+
+Week 7-8    Quiz Agent + Evaluator Agent,
+            quiz UI + answer submission + grading
+
+Week 9-10   Mentor Agent chatbot + memory,
+            streaming responses to frontend
+
+Week 11     Student progress dashboard + charts,
+            weak area detection UI
+
+Week 12     Teacher Dashboard — course management,
+            material upload + ChromaDB ingestion pipeline
+
+Week 13     Teacher Dashboard — student monitoring table,
+            individual student detail page
+
+Week 14     Class Insights Agent + weekly report UI,
+            at-risk alerts + assignment management
+
+Week 15     Announcement board, quiz assignment flow,
+            teacher ↔ student notification system
+
+Week 16     Full integration testing (both roles),
+            all edge cases, deployment to Vercel, final polish
+
+----------------------------------------------------------------
+12. KEY DEPENDENCIES (package.json)
+----------------------------------------------------------------
+
+{
+  "dependencies": {
+    "next": "^14.0.0",
+    "react": "^18.0.0",
+    "typescript": "^5.0.0",
+    "tailwindcss": "^3.0.0",
+    "@shadcn/ui": "latest",
+    "langchain": "^0.3.0",
+    "@langchain/langgraph": "^0.2.0",
+    "@langchain/groq": "^0.1.0",
+    "@langchain/community": "^0.3.0",
+    "chromadb": "^1.9.0",
+    "mongoose": "^8.0.0",
+    "next-auth": "^4.24.0",
+    "tavily": "^0.3.0",
+    "pdf-parse": "^1.1.1",
+    "mammoth": "^1.7.0",
+    "multer": "^1.4.5",
+    "md5": "^2.3.0",
+    "recharts": "^2.10.0",
+    "zod": "^3.22.0"
+  }
+}
+
+----------------------------------------------------------------
+13. WEBSITE UI PROMPT (USE THIS TO BUILD THE FRONTEND)
+----------------------------------------------------------------
+
+[SEE SECTION 14 BELOW]
+
+----------------------------------------------------------------
+14. FRONTEND DESIGN PROMPT
+----------------------------------------------------------------
+
+Build a highly professional, modern, and visually stunning
+frontend for "EduMind" – an AI-powered personalized learning
+platform for university students.
+
+DESIGN DIRECTION:
+- Theme: Dark mode first. Deep navy/slate backgrounds (#0a0f1e,
+  #0d1424) with electric blue (#3b82f6) and cyan (#06b6d4)
+  accents. Subtle purple (#7c3aed) for AI/agent highlights.
+- Typography: Use "Clash Display" or "Cabinet Grotesk" for
+  headings (bold, modern). Use "DM Sans" or "Geist" for body.
+- Aesthetic: Premium SaaS + futuristic AI tool. Think Linear.app
+  meets an intelligent tutor. Clean, dense information design.
+- Motion: Subtle fade-ins, staggered card reveals, smooth
+  sidebar transitions, typing animation for AI responses.
+- Background: Subtle grid pattern or noise texture overlay.
+  Glowing orbs/blobs in corners (blurred, low opacity).
+
+PAGES TO BUILD:
+
+1. LANDING PAGE (/)
+   - Hero: Bold headline "Your AI Study Partner, Personalized
+     for You." with animated gradient text.
+   - Subtext: Brief description of what EduMind does.
+   - CTA buttons: "Get Started Free" + "See How It Works"
+   - Feature cards: 5 agent features with icons
+   - How it works: 3-step visual flow diagram
+   - Testimonials section (placeholder)
+   - Footer with links
+
+2. AUTH PAGES (/login, /register)
+   - Centered card with glassmorphism effect
+   - Email + password fields with ShadCN Input
+   - Google OAuth button (optional)
+   - Smooth form validation with Zod
+
+3. DASHBOARD (/dashboard)
+   - Sidebar navigation (collapsible on mobile)
+   - Top bar: greeting + user avatar + notifications
+   - Stats cards: Topics Completed, Quiz Score Avg,
+     Study Streak, Weak Areas Count
+   - Recent Study Plans list
+   - Quick Actions: "New Study Plan", "Take Quiz", "Ask Mentor"
+   - Progress chart (recharts line chart)
+   - Upcoming study topics for the week
+
+4. STUDY PLAN PAGE (/study)
+   - Upload syllabus (drag & drop zone)
+   - Topic input field
+   - "Generate Plan" button with loading spinner
+   - Roadmap display: Timeline/accordion per week
+   - Each week: title, subtopics, resource links, complete toggle
+   - Progress bar per week
+
+5. QUIZ PAGE (/quiz)
+   - Topic selector dropdown
+   - "Generate Quiz" button
+   - Question cards: one at a time or all visible
+   - MCQ: radio buttons with ShadCN styling
+   - Short answer: textarea input
+   - Submit button → shows score + detailed feedback
+   - Weak areas highlighted in red
+
+6. MENTOR CHAT PAGE (/mentor)
+   - Full-page chat interface
+   - Message bubbles: user (right, blue), AI (left, dark card)
+   - Streaming text response (typewriter effect)
+   - Input bar at bottom with send button
+   - Suggested questions chips above input
+   - Chat history sidebar (past sessions)
+   - "Sources used" section below each AI response
+
+7. PROGRESS PAGE (/progress)
+   - Overall score card (big number, animated count-up)
+   - Topics mastered vs in-progress list
+   - Weak areas with recommendations
+   - Quiz history table (date, topic, score)
+   - Line chart: score improvement over time
+   - Heatmap: study activity calendar (like GitHub)
+
+8. TEACHER DASHBOARD (/teacher/dashboard)
+   - Separate sidebar for teacher role (different nav items)
+   - Stats cards: Total Students, Avg Class Score,
+     At-Risk Students, Quizzes Assigned
+   - Recent activity feed (student actions)
+   - Quick Actions: Upload Material, Create Quiz,
+     Post Announcement, Generate Insights
+   - Mini class performance chart
+
+9. TEACHER STUDENTS PAGE (/teacher/students)
+   - Full-width searchable + sortable data table
+   - Status badges: "On Track" (green), "At Risk" (red),
+     "Inactive" (gray)
+   - Click row expands inline detail or navigates to
+     individual student page
+   - Bulk action toolbar: Assign Quiz, Send Reminder
+
+10. TEACHER INSIGHTS PAGE (/teacher/insights)
+    - "Generate Weekly Report" CTA button (triggers AI agent)
+    - AI-written narrative summary in a styled prose card
+    - Bar chart: average score per topic (recharts)
+    - At-risk student cards with recommended actions
+    - Download as PDF button
+
+11. MATERIAL UPLOAD PAGE (/teacher/courses)
+    - Drag & drop file upload zone (PDF, DOCX, PPTX)
+    - Upload progress bar
+    - Processing status per file: Uploading → Parsing →
+      Indexing → Ready
+    - List of uploaded materials with delete option
+
+COMPONENT REQUIREMENTS:
+- Fully responsive (mobile + desktop)
+- ShadCN UI components throughout
+- TailwindCSS for all custom styling
+- Dark mode only (no toggle needed)
+- Smooth page transitions
+- Loading skeletons for all data-fetching states
+- Toast notifications for success/error states
+- Empty states with illustration when no data
+
+FEEL: When a student opens this app, they should feel like they
+are using a premium, intelligent, next-generation study tool —
+not a generic school project. Every pixel should feel intentional.
+
+================================================================
+                    END OF DOCUMENTATION
+================================================================
