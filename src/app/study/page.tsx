@@ -1,5 +1,5 @@
 "use client";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import DashboardLayout from "@/components/DashboardLayout";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import {
   Sparkles, ChevronRight, ChevronLeft, BookOpen, CheckCircle2,
   Circle, ExternalLink, Loader2, SkipForward, Save, RotateCcw,
-  Clock, CalendarDays, Brain, AlertCircle,
+  Clock, CalendarDays, Brain, AlertCircle, Upload, FileText, X,
 } from "lucide-react";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -72,6 +72,61 @@ export default function StudyPlanPage() {
   const [confusingTopics, setConfusingTopics] = useState("");
   const [syllabus, setSyllabus] = useState("");
   const [useSyllabus, setUseSyllabus] = useState(false);
+
+  // File upload state
+  const [uploadedFileName, setUploadedFileName] = useState("");
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [isDragOver, setIsDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // ── File upload handler ─────────────────────────────────────────────────
+  const processFile = async (file: File) => {
+    setIsUploading(true);
+    setUploadError("");
+    setUploadedFileName("");
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      const res = await fetch("/api/agents/parse-file", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "File processing failed");
+
+      setSyllabus(data.text);
+      setUploadedFileName(data.fileName);
+      if (data.truncated) {
+        setUploadError(`Content was trimmed to ${data.charCount.toLocaleString()} characters to fit the AI context window.`);
+      }
+    } catch (e: unknown) {
+      setUploadError(e instanceof Error ? e.message : "Could not process file");
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const file = e.dataTransfer.files[0];
+    if (file) processFile(file);
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) processFile(file);
+    e.target.value = ""; // reset so same file can be re-selected
+  };
+
+  const clearUploadedFile = () => {
+    setUploadedFileName("");
+    setSyllabus("");
+    setUploadError("");
+  };
   const [openWeeks, setOpenWeeks] = useState<Set<number>>(new Set([0]));
 
   // Plan state
@@ -199,6 +254,7 @@ export default function StudyPlanPage() {
     setStep(0); setTopic(""); setExamDate(""); setHoursPerWeek(10);
     setConfusingTopics(""); setSyllabus(""); setUseSyllabus(false);
     setWeeks([]); setResourceMap({}); setError(""); setOpenWeeks(new Set([0]));
+    setUploadedFileName(""); setUploadError(""); setIsUploading(false); setIsDragOver(false);
   };
 
   const toggleWeekExpand = (idx: number) => {
@@ -266,11 +322,99 @@ export default function StudyPlanPage() {
                     value={topic}
                     onChange={(e) => setTopic(e.target.value)}
                   />
+
+                  {/* Drag-and-Drop File Upload Zone */}
+                  <div
+                    onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
+                    onDragLeave={() => setIsDragOver(false)}
+                    onDrop={handleDrop}
+                    onClick={() => !isUploading && fileInputRef.current?.click()}
+                    className={`relative w-full rounded-lg border-2 border-dashed transition-all cursor-pointer group ${
+                      isDragOver
+                        ? "border-indigo-500 bg-indigo-500/10"
+                        : uploadedFileName
+                          ? "border-emerald-500/40 bg-emerald-500/5"
+                          : uploadError && !uploadedFileName
+                            ? "border-rose-500/40 bg-rose-500/5"
+                            : "border-white/10 bg-[#0f0f0f] hover:border-white/20 hover:bg-[#0f0f0f]/80"
+                    }`}
+                  >
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                      onChange={handleFileSelect}
+                      className="hidden"
+                    />
+
+                    <div className="flex flex-col items-center justify-center py-6 px-4">
+                      {isUploading ? (
+                        <>
+                          <Loader2 className="h-8 w-8 text-indigo-400 animate-spin mb-3" />
+                          <p className="text-sm font-medium text-indigo-300">Extracting text…</p>
+                          <p className="text-xs text-[#555] mt-1">Parsing your file with AI-powered extraction</p>
+                        </>
+                      ) : uploadedFileName ? (
+                        <>
+                          <div className="flex items-center gap-2 mb-2">
+                            <div className="h-10 w-10 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+                              <FileText className="h-5 w-5 text-emerald-400" />
+                            </div>
+                            <div className="text-left">
+                              <p className="text-sm font-medium text-emerald-300">{uploadedFileName}</p>
+                              <p className="text-xs text-[#666]">{syllabus.length.toLocaleString()} characters extracted</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); clearUploadedFile(); }}
+                              className="ml-2 p-1 rounded hover:bg-white/10 transition-colors"
+                              title="Remove file"
+                            >
+                              <X className="h-4 w-4 text-[#666] hover:text-rose-400" />
+                            </button>
+                          </div>
+                          <p className="text-[10px] text-[#555]">Click to upload a different file</p>
+                        </>
+                      ) : (
+                        <>
+                          <div className="h-12 w-12 rounded-full bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+                            <Upload className="h-6 w-6 text-indigo-400" />
+                          </div>
+                          <p className="text-sm font-medium text-[#e0e0e0]">
+                            {isDragOver ? "Drop your file here" : "Drag & drop your syllabus"}
+                          </p>
+                          <p className="text-xs text-[#555] mt-1">or click to browse · PDF, DOCX, TXT (max 5MB)</p>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {uploadError && (
+                    <div className={`flex items-start gap-2 text-xs p-2.5 rounded border ${
+                      uploadedFileName
+                        ? "text-amber-400/80 bg-amber-500/5 border-amber-500/10"
+                        : "text-rose-400 bg-rose-500/5 border-rose-500/10"
+                    }`}>
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                      <span>{uploadError}</span>
+                    </div>
+                  )}
+
+                  {/* Divider */}
+                  <div className="relative">
+                    <div className="absolute inset-0 flex items-center">
+                      <span className="w-full border-t border-white/8" />
+                    </div>
+                    <div className="relative flex justify-center text-[10px] uppercase">
+                      <span className="bg-[#141414] px-3 text-[#555] font-medium">or paste manually</span>
+                    </div>
+                  </div>
+
                   <textarea
                     placeholder="Paste your syllabus content here (topics, chapters, learning objectives...)"
                     className="w-full h-32 p-4 rounded-lg bg-[#0f0f0f] border border-white/10 text-[#e0e0e0] text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50 resize-none"
                     value={syllabus}
-                    onChange={(e) => setSyllabus(e.target.value)}
+                    onChange={(e) => { setSyllabus(e.target.value); if (uploadedFileName) setUploadedFileName(""); }}
                   />
                   <div className="flex items-center gap-2 text-[10px] text-indigo-400/80 bg-indigo-500/5 p-2 rounded border border-indigo-500/10">
                     <Sparkles className="h-3 w-3" />
